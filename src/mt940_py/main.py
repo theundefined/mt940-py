@@ -9,7 +9,6 @@ if sys.stderr is None:
     sys.stderr = io.StringIO()
 
 import argparse
-import os
 from mt940_py.validator import MT940Validator
 from mt940_py.converter import MT940Converter
 from mt940_py.exporter import MT940ToCSVExporter
@@ -44,7 +43,8 @@ def main():
             print(f"SUCCESS: {results['statements_count']} wyciągów, {results['transactions_count']} transakcji.")
         else:
             print("FAILURE: Błędy:")
-            for err in results["errors"]: print(f" - {err}")
+            for err in results["errors"]:
+                print(f" - {err}")
             sys.exit(1)
     elif args.command == "convert":
         try:

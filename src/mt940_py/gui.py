@@ -1,5 +1,4 @@
 import os
-import tkinter as tk
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from mt940_py.converter import MT940Converter

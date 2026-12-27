@@ -1,5 +1,5 @@
 import re
-from typing import Dict, Any, List
+from typing import Dict, Any
 import mt940  # type: ignore
 
 class MT940Validator:

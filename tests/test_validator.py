@@ -1,4 +1,3 @@
-import pytest
 import os
 from mt940_py.validator import MT940Validator
 from mt940_py.converter import MT940Converter
