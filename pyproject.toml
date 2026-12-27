@@ -12,6 +12,9 @@ requires-python = ">=3.10"
 license = {text = "MIT"}
 
 [project.optional-dependencies]
+gui = [
+    "customtkinter",
+]
 dev = [
     "pytest",
     "ruff",

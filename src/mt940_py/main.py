@@ -12,6 +12,16 @@ import argparse
 from mt940_py.validator import MT940Validator
 from mt940_py.converter import MT940Converter
 from mt940_py.exporter import MT940ToCSVExporter
+from mt940_py.files import read_csv, write_text
+
+def _run_gui():
+    try:
+        from mt940_py.gui import main as run_gui
+    except ImportError as e:
+        print(f'ERROR: GUI niedostępne ({e}). Zainstaluj: pip install "mt940-py[gui]"')
+        sys.exit(1)
+    run_gui()
+
 
 def main():
     parser = argparse.ArgumentParser(description="Narzędzie MT940: CLI & GUI.")
@@ -34,8 +44,7 @@ def main():
     args = parser.parse_args()
 
     if args.command == "gui":
-        from mt940_py.gui import main as run_gui
-        run_gui()
+        _run_gui()
     elif args.command == "validate":
         validator = MT940Validator()
         results = validator.validate_file(args.file)
@@ -48,11 +57,9 @@ def main():
             sys.exit(1)
     elif args.command == "convert":
         try:
-            with open(args.input, 'r', encoding='cp1250', errors='replace') as f:
-                mt940_res = MT940Converter().convert(f.read())
+            mt940_res = MT940Converter().convert(read_csv(args.input))
             # Zapisujemy jako UTF-8 z BOM (utf-8-sig)
-            with open(args.output, 'w', encoding='utf-8-sig') as f:
-                f.write(mt940_res)
+            write_text(args.output, mt940_res, "utf-8-sig")
             print(f"SUCCESS: {args.output}")
         except Exception as e:
             print(f"ERROR: {e}")
@@ -60,16 +67,14 @@ def main():
     elif args.command == "export":
         try:
             csv_res = MT940ToCSVExporter().export(args.input)
-            with open(args.output, 'w', encoding='utf-8') as f:
-                f.write(csv_res)
+            write_text(args.output, csv_res, "utf-8")
             print(f"SUCCESS: {args.output}")
         except Exception as e:
             print(f"ERROR: {e}")
             sys.exit(1)
     else:
         # Default to GUI if no command
-        from mt940_py.gui import main as run_gui
-        run_gui()
+        _run_gui()
 
 if __name__ == "__main__":
     main()
