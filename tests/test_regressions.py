@@ -66,6 +66,23 @@ def test_field_86_wrapping_keeps_tags_and_values(tmp_path, title_length):
     assert row[6].replace(" ", "") == title.replace(" ", "")
 
 
+@pytest.mark.parametrize("tag", [":20:", ":61:", ":62:"])
+@pytest.mark.parametrize("padding", range(30, 60))
+def test_field_86_wrapping_does_not_create_fake_tags(tmp_path, tag, padding):
+    result = MT940Converter().convert(
+        make_csv("100,00", f"2026-01-10;O;{'x' * padding} godz 12{tag}33 zakup;SKLEP;;-1,00;")
+    )
+    path = save(tmp_path, result, "utf-8-sig")
+    assert MT940Validator().validate_file(path)["is_valid"]
+    assert MT940ToCSVExporter().export(path).splitlines()[1].split(";")[4] == "SKLEP"
+
+
+@pytest.mark.parametrize("balance", ["1 000,50 PLN;", "1 000,50 PLN"])
+def test_opening_balance_in_the_line_below_its_label(balance):
+    content = make_csv("X", "2026-01-10;O;T;N;;-1,00;").replace("#Saldo początkowe;X;", f"#Saldo początkowe;\n{balance}")
+    assert ":60F:C260110PLN1000,50" in MT940Converter().convert(content)
+
+
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "cp1250", "cp852"])
 def test_export_reads_polish_characters(tmp_path, encoding):
     details = ":86:~20Są zażółć gęś~32Łukasz Śliwa\r\n"

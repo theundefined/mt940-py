@@ -48,11 +48,14 @@ class MT940Converter:
         """Zawija pole :86: tak, aby nie rozciąć znacznika ~NN ani nie zgubić spacji.
 
         Parsery MT940 obcinają spacje na krańcach linii, więc łamiemy obok nich.
+        Linia nie może też zaczynać się od ":", bo np. ":20:" z godziny wygląda jak nowe pole.
         """
         lines: List[str] = []
         while len(text) > length:
             cut = length
-            while cut > 1 and (" " in (text[cut - 1], text[cut]) or "~" in text[cut - 2 : cut]):
+            while cut > 1 and (
+                " " in (text[cut - 1], text[cut]) or text[cut] == ":" or "~" in text[cut - 2 : cut]
+            ):
                 cut -= 1
             if cut == 1:
                 cut = length
@@ -92,8 +95,9 @@ class MT940Converter:
                 if i + 1 < header_index and (len(line.split(";")) <= 1 or not line.split(";")[1].strip()):
                     content = lines[i + 1]
                 try:
-                    parts = content.split(";")
-                    raw_balance = parts[1] if len(parts) > 1 else parts[0]
+                    # Kwota może być w tej samej linii co etykieta albo sama w następnej.
+                    parts = [part for part in content.split(";") if part.strip() and "#Saldo" not in part]
+                    raw_balance = parts[0]
                     currency = self._detect_currency(raw_balance)
                     initial_balance = self._parse_amount(raw_balance)
                 except (IndexError, ValueError):
