@@ -1,8 +1,8 @@
 import os
-import tkinter as tk
 from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from mt940_py.converter import MT940Converter
+from mt940_py.files import read_csv, write_text
 from mt940_py.validator import MT940Validator
 
 # Ustawienia wyglądu
@@ -73,13 +73,11 @@ class MT940App(ctk.CTk):
 
         try:
             self.log(f"Rozpoczynam konwersję: {os.path.basename(input_path)}...")
-            with open(input_path, "r", encoding="cp1250", errors="replace") as f:
-                content = f.read()
+            content = read_csv(input_path)
             
             mt940_content = self.converter.convert(content)
             # Zapisujemy jako UTF-8 z BOM (utf-8-sig)
-            with open(output_path, "w", encoding="utf-8-sig") as f:
-                f.write(mt940_content)
+            write_text(output_path, mt940_content, "utf-8-sig")
             
             self.log(f"SUCCESS: Zapisano do {output_path}")
             val_results = self.validator.validate_file(output_path)

@@ -1,6 +1,9 @@
 import re
-from typing import Dict, Any, List
+from decimal import Decimal
+from typing import Dict, Any
 import mt940  # type: ignore
+
+from mt940_py.files import read_mt940, split_statements
 
 class MT940Validator:
     """Walidator plików MT940 z uwzględnieniem polskich rozszerzeń ZBP."""
@@ -11,7 +14,8 @@ class MT940Validator:
     def parse_field_86(self, raw_details: str) -> Dict[str, str]:
         if not raw_details:
             return {}
-        parts = re.split(r"~(\d{2})", raw_details)
+        # Łamanie linii w :86: jest tylko techniczne i może wypaść w środku wartości.
+        parts = re.split(r"~(\d{2})", raw_details.replace("\r", "").replace("\n", ""))
         parsed: Dict[str, str] = {}
         if len(parts) > 1:
             for i in range(1, len(parts), 2):
@@ -35,6 +39,26 @@ class MT940Validator:
         except Exception:
             return 0.0
 
+    def signed_amount(self, transaction_data: Dict[str, Any]) -> Decimal:
+        """Kwota transakcji ze znakiem; storno uznania (RC) pomniejsza saldo."""
+        amount = self._decimal(transaction_data.get("amount"))
+        if transaction_data.get("status") == "RC" and amount > 0:
+            return -amount
+        return amount
+
+    def _decimal(self, obj: Any) -> Decimal:
+        while obj is not None and hasattr(obj, "amount"):
+            obj = obj.amount
+        return Decimal("0") if obj is None else Decimal(str(obj))
+
+    def _balance(self, data: Dict[str, Any], kind: str) -> Any:
+        # :60F:/:62F:, :60M:/:62M: (wyciąg wieloczęściowy) oraz :60:/:62:
+        for prefix in ("final_", "intermediate_", ""):
+            balance = data.get(f"{prefix}{kind}_balance")
+            if balance is not None:
+                return balance
+        return None
+
     def validate_file(self, file_path: str) -> Dict[str, Any]:
         results: Dict[str, Any] = {
             "is_valid": True,
@@ -44,33 +68,33 @@ class MT940Validator:
         }
 
         try:
-            data = mt940.parse(file_path)
-
-            if hasattr(data, "data"):
-                statements = [data]
-            else:
-                statements = data
+            statements = [mt940.parse(chunk) for chunk in split_statements(read_mt940(file_path))]
 
             results["statements_count"] = len(statements)
+            if not statements:
+                results["is_valid"] = False
+                results["errors"].append("Nie znaleziono wyciągu MT940 (brak sald i transakcji).")
 
             for statement in statements:
-                opening = statement.data.get("final_opening_balance")
-                closing = statement.data.get("final_closing_balance")
+                opening = self._balance(statement.data, "opening")
+                closing = self._balance(statement.data, "closing")
 
-                initial_val = self.get_amount_value(opening)
-                expected_final = self.get_amount_value(closing)
+                initial_val = self._decimal(opening)
+                expected_final = self._decimal(closing)
 
                 actual_sum = initial_val
 
                 for transaction in statement:
                     results["transactions_count"] += 1
-                    amount = transaction.data.get("amount")
-                    actual_sum += self.get_amount_value(amount)
+                    actual_sum += self.signed_amount(transaction.data)
 
                     raw_86 = transaction.data.get("transaction_details", "")
                     self.parse_field_86(raw_86)
 
-                if abs(actual_sum - expected_final) > 0.01:
+                if opening is None or closing is None:
+                    results["is_valid"] = False
+                    results["errors"].append("Brak salda początkowego (:60:) lub końcowego (:62:).")
+                elif actual_sum != expected_final:
                     results["is_valid"] = False
                     results["errors"].append(
                         f"Błąd sumy kontrolnej: Saldo pocz. ({initial_val:.2f}) + transakcje = {actual_sum:.2f}, "

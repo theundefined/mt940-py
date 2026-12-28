@@ -2,6 +2,7 @@ import csv
 import datetime
 import io
 import re
+from decimal import Decimal, InvalidOperation
 from typing import List
 
 class MT940Converter:
@@ -17,7 +18,7 @@ class MT940Converter:
         cleaned = re.sub(r"[^\d.-]", "", cleaned)
         return cleaned
 
-    def _format_amount(self, amount: float) -> str:
+    def _format_amount(self, amount: Decimal) -> str:
         return f"{abs(amount):.2f}".replace(".", ",")
 
     def _format_date(self, date_str: str) -> str:
@@ -32,6 +33,38 @@ class MT940Converter:
             return []
         return [text[i : i + length] for i in range(0, len(text), length)]
 
+    def _parse_amount(self, val: str) -> Decimal:
+        try:
+            return Decimal(self._clean_amount_str(val))
+        except InvalidOperation:
+            raise ValueError(f"Nieprawidłowa kwota: {val!r}") from None
+
+    def _detect_currency(self, val: str) -> str:
+        """Zwraca kod waluty z końca kwoty (np. "100,00 EUR") lub pusty napis."""
+        match = re.search(r"\d\s*([A-Z]{3})\b", val or "")
+        return match.group(1) if match else ""
+
+    def _wrap_field_86(self, text: str, length: int = 65) -> List[str]:
+        """Zawija pole :86: tak, aby nie rozciąć znacznika ~NN ani nie zgubić spacji.
+
+        Parsery MT940 obcinają spacje na krańcach linii, więc łamiemy obok nich.
+        Linia nie może też zaczynać się od ":", bo np. ":20:" z godziny wygląda jak nowe pole.
+        """
+        lines: List[str] = []
+        while len(text) > length:
+            cut = length
+            while cut > 1 and (
+                " " in (text[cut - 1], text[cut]) or text[cut] == ":" or "~" in text[cut - 2 : cut]
+            ):
+                cut -= 1
+            if cut == 1:
+                cut = length
+            lines.append(text[:cut])
+            text = text[cut:]
+        if text:
+            lines.append(text)
+        return lines
+
     def convert(self, csv_content: str) -> str:
         lines = [line.strip() for line in csv_content.splitlines()]
         header_index = -1
@@ -44,8 +77,8 @@ class MT940Converter:
             raise ValueError("Nie znaleziono nagłówka transakcji w pliku CSV.")
 
         account_number = ""
-        initial_balance = 0.0
-        currency = "PLN"
+        initial_balance = Decimal("0")
+        currency = ""
         statement_date = ""
 
         for i, line in enumerate(lines[:header_index]):
@@ -62,9 +95,11 @@ class MT940Converter:
                 if i + 1 < header_index and (len(line.split(";")) <= 1 or not line.split(";")[1].strip()):
                     content = lines[i + 1]
                 try:
-                    parts = content.split(";")
-                    val_str = self._clean_amount_str(parts[1] if len(parts) > 1 else parts[0])
-                    initial_balance = float(val_str)
+                    # Kwota może być w tej samej linii co etykieta albo sama w następnej.
+                    parts = [part for part in content.split(";") if part.strip() and "#Saldo" not in part]
+                    raw_balance = parts[0]
+                    currency = self._detect_currency(raw_balance)
+                    initial_balance = self._parse_amount(raw_balance)
                 except (IndexError, ValueError):
                     pass
 
@@ -78,8 +113,15 @@ class MT940Converter:
             if raw_date and re.match(r"\d{4}-\d{2}-\d{2}", raw_date):
                 rows.append(row)
         
+        # Wiersze mogą być posortowane rosnąco lub malejąco, więc liczą się skrajne daty.
+        dates = [row["#Data księgowania"][:10] for row in rows]
+
+        if not currency:
+            found = (self._detect_currency(row.get("#Kwota", "")) for row in rows)
+            currency = next((c for c in found if c), "PLN")
+
         if rows and not statement_date:
-            statement_date = self._format_date(rows[0]["#Data księgowania"])
+            statement_date = self._format_date(min(dates))
         else:
             statement_date = datetime.datetime.now().strftime("%y%m%d")
 
@@ -104,7 +146,7 @@ class MT940Converter:
         
         for idx, row in enumerate(rows):
             date_val = self._format_date(row["#Data księgowania"])
-            amount = float(self._clean_amount_str(row.get("#Kwota", "0")))
+            amount = self._parse_amount(row.get("#Kwota", "0"))
             current_balance += amount
 
             # :61: Linia transakcji
@@ -144,8 +186,7 @@ class MT940Converter:
 
             # Składamy wszystko w całość zgodnie z formatem mBanku
             # Pierwsza linia po :86: (druga w sumie)
-            raw_full_86 = "".join(details_remaining)
-            wrapped_86 = self._wrap_text(raw_full_86, 65)
+            wrapped_86 = self._wrap_field_86("".join(details_remaining))
             
             output.append(f":86:{details_line2}")
             for line in wrapped_86:
@@ -154,7 +195,7 @@ class MT940Converter:
         # :62F:
         sign_62 = "C" if current_balance >= 0 else "D"
         # Data salda końcowego z ostatniej transakcji lub dzisiejsza
-        last_date = self._format_date(rows[-1]["#Data księgowania"]) if rows else statement_date
+        last_date = self._format_date(max(dates)) if rows else statement_date
         output.append(f":62F:{sign_62}{last_date}{currency}{self._format_amount(current_balance)}")
 
         # Dodajemy znak końca pliku (opcjonalnie, ale mBank często go nie ma, SWIFT wymaga tylko pól)

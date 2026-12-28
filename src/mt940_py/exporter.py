@@ -2,6 +2,7 @@ import csv
 import io
 import re
 import mt940
+from mt940_py.files import read_mt940, split_statements
 from mt940_py.validator import MT940Validator
 
 
@@ -22,7 +23,9 @@ class MT940ToCSVExporter:
         return cleaned.strip()
 
     def export(self, mt940_path: str) -> str:
-        statements = mt940.parse(mt940_path)
+        statements_list = [mt940.parse(chunk) for chunk in split_statements(read_mt940(mt940_path))]
+        if not statements_list:
+            raise ValueError("Nie znaleziono wyciągu MT940 w pliku.")
 
         output = io.StringIO()
         fieldnames = [
@@ -39,11 +42,6 @@ class MT940ToCSVExporter:
         writer = csv.DictWriter(output, fieldnames=fieldnames, delimiter=";")
         writer.writeheader()
 
-        if hasattr(statements, "data"):
-            statements_list = [statements]
-        else:
-            statements_list = statements
-
         for statement in statements_list:
             for transaction in statement:
                 data = transaction.data
@@ -59,7 +57,7 @@ class MT940ToCSVExporter:
                 contractor = f"{parsed_86.get('32', '')} {parsed_86.get('33', '')}".strip()
                 acc = parsed_86.get("31", parsed_86.get("38", ""))
 
-                amount = self.validator.get_amount_value(data.get("amount"))
+                amount = self.validator.signed_amount(data)
 
                 writer.writerow(
                     {

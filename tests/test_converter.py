@@ -1,4 +1,3 @@
-import pytest
 from mt940_py.converter import MT940Converter
 
 def test_clean_amount_str():

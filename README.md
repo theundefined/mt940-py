@@ -10,7 +10,8 @@ Biblioteka i narzędzie do walidacji oraz konwersji wyciągów bankowych do form
 
 ## Instalacja
 ```bash
-pip install mt940-py
+pip install mt940-py          # biblioteka i CLI
+pip install "mt940-py[gui]"   # dodatkowo interfejs graficzny (CustomTkinter)
 ```
 
 ## Użycie CLI
@@ -21,5 +22,16 @@ mt940-val convert    # Konwersja CSV -> MT940
 mt940-val export     # Eksport MT940 -> CSV
 ```
 
+## Kodowanie i format
+- CSV: UTF-8 lub cp1250. MT940: UTF-8 (z BOM lub bez), cp1250 lub cp852 (rozpoznawane automatycznie).
+- Wygenerowany MT940: UTF-8 z BOM, końce linii CRLF.
+- Waluta pochodzi z kwot w CSV (np. `100,00 EUR`); bez oznaczenia przyjmowane jest PLN.
+- Walidator wymaga zgodności sald co do grosza.
+
 ## Rozwój
 Projekt używa `black`, `ruff` i `pytest` do zapewnienia wysokiej jakości kodu.
+```bash
+pip install -e ".[dev]"
+ruff check .
+pytest
+```
